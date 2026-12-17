@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { BridgeClient } from "./bridge-client.js";
 import { createEnsureConnected } from "./connection.js";
+import { httpConfig, startHttp, type HttpListener } from "./http.js";
 import { registerTools } from "./tools.js";
 import { Features, parseFeatures } from "./features.js";
 
@@ -12,6 +13,12 @@ function requireEnv(name: string): string {
     process.exit(1);
   }
   return value;
+}
+
+const TRANSPORT = process.env.ARCUS_MCP_TRANSPORT?.trim() || "stdio";
+if (TRANSPORT !== "stdio" && TRANSPORT !== "http") {
+  process.stderr.write("Error: ARCUS_MCP_TRANSPORT must be stdio or http\n");
+  process.exit(1);
 }
 
 const BRIDGE_URL = requireEnv("ARCUS_BRIDGE_URL");
@@ -35,23 +42,32 @@ export const ensureConnected = createEnsureConnected(bridgeClient, {
   placeId: PLACE_ID,
 });
 
-const mcpServer = new McpServer({
-  name: "arcus-mcp-server",
-  version: "1.0.0",
-});
+function createMcpServer(options: { shared: boolean }): McpServer {
+  const mcpServer = new McpServer({
+    name: "arcus-mcp-server",
+    version: "1.0.0",
+  });
+  registerTools(mcpServer, bridgeClient, ensureConnected, options);
+  return mcpServer;
+}
 
-registerTools(mcpServer, bridgeClient, ensureConnected);
+let httpListener: HttpListener | undefined;
 
 async function main(): Promise<void> {
   // Start MCP transport immediately — bridge connects on first tool call
+  if (TRANSPORT === "http") {
+    httpListener = await startHttp(httpConfig(process.env), () => createMcpServer({ shared: true }));
+    return;
+  }
   const transport = new StdioServerTransport();
-  await mcpServer.connect(transport);
+  await createMcpServer({ shared: false }).connect(transport);
   process.stderr.write("[arcus] MCP server running on stdio\n");
 }
 
 // Graceful shutdown
 function shutdown(): void {
   process.stderr.write("[arcus] Shutting down...\n");
+  httpListener?.close();
   bridgeClient.disconnect();
   process.exit(0);
 }

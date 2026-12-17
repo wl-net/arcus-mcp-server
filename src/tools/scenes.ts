@@ -8,7 +8,7 @@ import { summarizeScene } from "./summarize.js";
 
 export function registerSceneTools(server: McpServer, ctx: ToolContext): void {
   const { client } = ctx;
-  const tool = toolRegistrar(server);
+  const tool = toolRegistrar(server, ctx);
 
   // ── list_scenes ──────────────────────────────────────────────────────
   tool(
