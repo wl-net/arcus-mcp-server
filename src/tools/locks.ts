@@ -7,7 +7,7 @@ import { request, preflight, writes, emptyOk, toolRegistrar, type ToolContext } 
 
 export function registerLockTools(server: McpServer, ctx: ToolContext): void {
   const { client } = ctx;
-  const tool = toolRegistrar(server);
+  const tool = toolRegistrar(server, ctx);
 
   // ── doorlock_buzz_in ──────────────────────────────────────────────────
   tool(

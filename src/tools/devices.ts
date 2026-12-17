@@ -8,7 +8,7 @@ import { summarizeDevice } from "./summarize.js";
 
 export function registerDeviceTools(server: McpServer, ctx: ToolContext): void {
   const { client } = ctx;
-  const tool = toolRegistrar(server);
+  const tool = toolRegistrar(server, ctx);
 
   // ── list_devices ─────────────────────────────────────────────────────
   tool(
@@ -107,7 +107,7 @@ export function registerDeviceTools(server: McpServer, ctx: ToolContext): void {
       annotations: writes({ destructive: true, idempotent: false }),
     },
     async ({ deviceAddress, commandName, attributes }) => {
-      const blocked = blockedMessage(commandName);
+      const blocked = blockedMessage(commandName, ctx);
       if (blocked) return blocked;
       const notReady = await preflight(ctx, { write: true });
       if (notReady) return notReady;

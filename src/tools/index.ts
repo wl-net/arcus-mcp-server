@@ -14,9 +14,10 @@ import { registerMessageTools } from "./messages.js";
 export function registerTools(
   server: McpServer,
   client: BridgeClient,
-  ensureConnected: () => Promise<void>
+  ensureConnected: () => Promise<void>,
+  options: { shared?: boolean } = {}
 ): void {
-  const ctx: ToolContext = { client, ensureConnected };
+  const ctx: ToolContext = { client, ensureConnected, shared: options.shared };
   registerPlaceTools(server, ctx);
   registerDeviceTools(server, ctx);
   registerLockTools(server, ctx);

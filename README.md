@@ -8,7 +8,7 @@ MCP (Model Context Protocol) server that connects AI agents to the Arcus Smart H
 Claude Code <--stdio--> MCP Server <--WebSocket--> Client Bridge <--Kafka--> Arcus Smart Home Platform
 ```
 
-- **Transport**: stdio for MCP, WebSocket for Arcus bridge
+- **Transport**: stdio for MCP (or [HTTP](#http-mode)), WebSocket for Arcus bridge
 - **Language**: TypeScript (ES2022, Node16 modules)
 - **Dependencies**: `@modelcontextprotocol/sdk`, `ws`, `zod`
 
@@ -63,11 +63,50 @@ To remove:
 claude mcp remove arcus
 ```
 
+## HTTP mode
+
+With `ARCUS_MCP_TRANSPORT=http` the server speaks MCP over streamable HTTP at `POST /mcp`, for clients on other machines. **Keep it on a private network**: it has a bearer token but no TLS, so the token and everything it says about your home cross the network in the clear.
+
+| Env Var | Default | Description |
+|---------|---------|-------------|
+| `ARCUS_MCP_TRANSPORT` | `stdio` | `stdio` or `http`; anything else is an error |
+| `ARCUS_MCP_TOKEN` | none | Required. Every request to `/mcp` must send it as `Authorization: Bearer <token>`, or gets 401. Make one with `openssl rand -hex 32` |
+| `ARCUS_MCP_HOST` | `127.0.0.1` | Address to listen on; `0.0.0.0` in a container |
+| `ARCUS_MCP_PORT` | `8000` | Port to listen on |
+| `ARCUS_MCP_ALLOWED_HOSTS` | loopback names | `Host` headers `/mcp` answers, whole, with the port clients use, comma-separated (e.g. `10.0.0.5:3013`); any other gets 421, against DNS rebinding. Unset, only `127.0.0.1`, `localhost` and `[::1]` with `ARCUS_MCP_PORT`. Required when `ARCUS_MCP_HOST` isn't a loopback address |
+
+The Arcus settings above apply as well. Set `ARCUS_PLACE_ID` unless you use an API key, which selects its own first place.
+
+- **One session for all clients.** Every request gets its own MCP server, with no MCP session to lose in a restart, but all share one connection to Arcus. So two tools are never offered over HTTP, even with writes on: `set_active_place`, which would move every client to another place, and `list_events`, which would take the events from the others. `send_message` and `device_command` refuse `sess:SetActivePlace` for the same reason.
+- **Only read-only tools unless writes are on.** Without `ARCUS_ENABLE_WRITE`, only tools marked `readOnlyHint: true` exist; calling another by name fails as unknown. With it, anyone with the token can unlock doors and disarm the alarm.
+- `GET /healthz` answers 200 without a token, whatever the `Host`. It says nothing about Arcus, where the server connects on the first tool call.
+- A request body may be up to 256 KiB.
+- Logs go to stderr. Don't set `ARCUS_DEBUG` here: it logs what Arcus says about your home.
+
+### Container
+
+```bash
+docker build -t arcus-mcp-server .
+
+# ARCUS_API_KEY and ARCUS_MCP_TOKEN, in a file only you can read
+docker run -d --name arcus-mcp --env-file ./arcus-mcp.env \
+  -e ARCUS_BRIDGE_URL=https://client-bridge.example.com \
+  -e ARCUS_MCP_TRANSPORT=http \
+  -e ARCUS_MCP_HOST=0.0.0.0 \
+  -e ARCUS_MCP_ALLOWED_HOSTS=10.0.0.5:3013 \
+  -p 10.0.0.5:3013:8000 \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  arcus-mcp-server
+```
+
+It runs as the image's `node` user and writes no files. Publish it on a private address, as here: `-p 3013:8000` would listen on every one the host has.
+
 ## Source Files
 
 | File | Description |
 |------|-------------|
-| `src/index.ts` | Entry point. Creates MCP server on stdio, lazy bridge connection via `ensureConnected()` |
+| `src/index.ts` | Entry point. Creates MCP server on stdio or HTTP, lazy bridge connection via `ensureConnected()` |
+| `src/http.ts` | HTTP mode: its settings, token and Host checks, a stateless MCP server per request |
 | `src/bridge-client.ts` | WebSocket/REST client. Login, correlation-based request/response, event buffering, auto-reconnect |
 | `src/capabilities.ts` | Auto-generated capability constants from Arcus Smart Home platform definitions |
 | `src/features.ts` | Optional features, parsed from `FEATURES` at startup |
