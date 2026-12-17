@@ -1,0 +1,12 @@
+node_modules
+dist
+build-test
+test
+docs
+.git
+.github
+.env
+.env.*
+**/.env
+**/.env.*
+.DS_Store

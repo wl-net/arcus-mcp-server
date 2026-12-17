@@ -7,7 +7,7 @@ import { textResult, request, preflight, blockedMessage, writes, toolRegistrar, 
 
 export function registerMessageTools(server: McpServer, ctx: ToolContext): void {
   const { client } = ctx;
-  const tool = toolRegistrar(server);
+  const tool = toolRegistrar(server, ctx);
 
   // ── send_message (escape hatch) ──────────────────────────────────────
   tool(
@@ -27,7 +27,7 @@ export function registerMessageTools(server: McpServer, ctx: ToolContext): void 
       annotations: writes({ destructive: true, idempotent: false, openWorld: true }),
     },
     async ({ destination, messageType, attributes }) => {
-      const blocked = blockedMessage(messageType);
+      const blocked = blockedMessage(messageType, ctx);
       if (blocked) return blocked;
       const notReady = await preflight(ctx, { write: true, place: false });
       if (notReady) return notReady;

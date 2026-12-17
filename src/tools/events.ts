@@ -5,7 +5,7 @@ import { textResult, READ_ONLY, writes, toolRegistrar, type ToolContext } from "
 
 export function registerEventTools(server: McpServer, ctx: ToolContext): void {
   const { client, ensureConnected } = ctx;
-  const tool = toolRegistrar(server);
+  const tool = toolRegistrar(server, ctx);
 
   // ── list_events ─────────────────────────────────────────────────────
   tool(

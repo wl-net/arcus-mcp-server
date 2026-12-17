@@ -9,7 +9,7 @@ import { summarizeHub, zwaveNodeId, summarizeZwaveNetwork } from "./summarize.js
 
 export function registerHubTools(server: McpServer, ctx: ToolContext): void {
   const { client } = ctx;
-  const tool = toolRegistrar(server);
+  const tool = toolRegistrar(server, ctx);
 
   // ── get_hub ────────────────────────────────────────────────────────────
   tool(

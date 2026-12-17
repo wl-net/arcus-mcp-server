@@ -5,7 +5,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { describeErrorResponse, isErrorResponse, type BridgeClient, type BridgeMessage } from "../bridge-client.js";
 import {
-  Account, Base, Device, Hub, HubAdvanced, Person, PersonService, Place, Rule, Scene,
+  Account, Base, Device, Hub, HubAdvanced, Person, PersonService, Place, Rule, Scene, SessionService,
 } from "../capabilities.js";
 
 // Destructive message types that the generic paths (device_command and
@@ -49,6 +49,8 @@ export type ToolError = CallToolResult & { isError: true };
 export interface ToolContext {
   client: BridgeClient;
   ensureConnected: () => Promise<void>;
+  /** Several clients share this one session with Arcus, as over HTTP (see offersTool) */
+  shared?: boolean;
 }
 
 export function textResult(text: string): CallToolResult {
@@ -113,12 +115,16 @@ export async function preflight(
   await ctx.ensureConnected();
   if (opts.place !== false && !ctx.client.activePlaceId) {
     const problem = ctx.client.placeProblem;
-    return errorResult(`No active place set${problem ? ` (${problem})` : ""}. Call set_active_place first.`);
+    const fix = ctx.shared ? "Set ARCUS_PLACE_ID on the server." : "Call set_active_place first.";
+    return errorResult(`No active place set${problem ? ` (${problem})` : ""}. ${fix}`);
   }
   return null;
 }
 
-export function blockedMessage(messageType: string): ToolError | null {
+export function blockedMessage(messageType: string, ctx: ToolContext): ToolError | null {
+  if (ctx.shared && messageType === SessionService.CMD_SETACTIVEPLACE) {
+    return errorResult(`Blocked: "${messageType}" would change the active place for every client of this server.`);
+  }
   if (!BLOCKED_MESSAGE_TYPES.has(messageType)) return null;
   const hint = messageType === Rule.CMD_DELETE ? " Use the delete_rule tool instead." : "";
   return errorResult(`Blocked: "${messageType}" is a destructive operation and is not allowed.${hint}`);
@@ -170,13 +176,29 @@ export function emptyOk(resp: BridgeMessage, okText: string): CallToolResult {
   return textResult(resp.payload.messageType === "EmptyMessage" ? okText : JSON.stringify(resp.payload));
 }
 
+// Tools that change what the other clients of a shared session see: the active
+// place, and the event buffer, which list_events empties
+const SINGLE_CLIENT_TOOLS = new Set(["set_active_place", "list_events"]);
+
+/**
+ * Whether to register a tool. Over stdio, all of them: its one client sees what
+ * exists, and the write gate refuses writes. A shared session never gets
+ * SINGLE_CLIENT_TOOLS, and with writes off gets only tools annotated read-only.
+ */
+function offersTool(ctx: ToolContext, name: string, annotations: ToolAnnotations): boolean {
+  if (!ctx.shared) return true;
+  if (SINGLE_CLIENT_TOOLS.has(name)) return false;
+  return annotations.readOnlyHint === true || envFlag("ARCUS_ENABLE_WRITE");
+}
+
 /** A tool() function for server that runs every handler through withErrorHandling */
-export function toolRegistrar(server: McpServer) {
+export function toolRegistrar(server: McpServer, ctx: ToolContext) {
   return function tool<Args extends ZodRawShape>(
     name: string,
     config: ToolConfig<Args>,
     handler: (args: z.objectOutputType<Args, ZodTypeAny>) => Promise<CallToolResult>
   ): void {
+    if (!offersTool(ctx, name, config.annotations)) return;
     server.registerTool(name, config, withErrorHandling(handler) as never);
   };
 }
